@@ -65,8 +65,8 @@ pub(crate) struct GraphicsContext {
 impl GraphicsContext {
     pub(crate) fn new(
         device: &mut GraphicsDevice,
-        window_width: i32,
-        window_height: i32,
+        logical_width: i32,
+        logical_height: i32,
     ) -> Result<GraphicsContext> {
         let vertex_buffer = device.new_vertex_buffer(MAX_VERTICES, BufferUsage::Dynamic)?;
         let index_buffer = device.new_index_buffer(MAX_INDICES, BufferUsage::Static)?;
@@ -111,7 +111,7 @@ impl GraphicsContext {
 
             canvas: None,
 
-            projection_matrix: ortho(window_width as f32, window_height as f32, false),
+            projection_matrix: ortho(logical_width as f32, logical_height as f32, false),
             transform_matrix: Mat4::identity(),
 
             vertex_data: Vec::with_capacity(MAX_VERTICES),
@@ -512,14 +512,19 @@ pub fn set_color_mask(ctx: &mut Context, red: bool, green: bool, blue: bool, alp
     ctx.device.set_color_mask(red, green, blue, alpha);
 }
 
-pub(crate) fn set_viewport_size(ctx: &mut Context) {
+pub(crate) fn set_viewport_size(ctx: &mut Context) -> (i32, i32) {
+    let (width, height) = window::get_size(ctx);
+
     if ctx.graphics.canvas.is_none() {
-        let (width, height) = window::get_size(ctx);
         let (physical_width, physical_height) = window::get_physical_size(ctx);
 
         ctx.graphics.projection_matrix = ortho(width as f32, height as f32, false);
         ctx.device.viewport(0, 0, physical_width, physical_height);
     }
+
+    // Return the logical window size so resize events and camera/pointer
+    // mappings use the same coordinate space as the mouse input.
+    (width, height)
 }
 
 pub(crate) fn ortho(width: f32, height: f32, flipped: bool) -> Mat4<f32> {

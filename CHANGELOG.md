@@ -18,6 +18,11 @@ This project adheres to Semantic Versioning.
 * Updated `glow` to 0.17.
 * Updated `hashbrown` to 0.17.
 
+### Fixed
+
+* `Camera::set_viewport_size` now recalculates the cached camera matrix, so the rendered transform stays aligned with `Camera::project` and `Camera::unproject` after a window resize.
+* `Event::Resized` now reports logical window coordinates, matching `window::get_size` and mouse coordinates; the initial screen projection and GL viewport use the same logical/physical split as later resize events.
+
 ## [0.9.1] - 2025-09-29
 
 ### Changed

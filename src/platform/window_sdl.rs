@@ -510,8 +510,11 @@ where
             SdlEvent::Quit { .. } => ctx.running = false, // TODO: Add a way to override this
 
             SdlEvent::Window { win_event, .. } => match win_event {
-                WindowEvent::PixelSizeChanged(width, height) => {
-                    graphics::set_viewport_size(ctx);
+                WindowEvent::PixelSizeChanged(..) => {
+                    // The pixel-size event drives the GL drawable viewport. The
+                    // public resize event uses logical window coordinates, matching
+                    // `window::get_size` and the coordinates reported by mouse events.
+                    let (width, height) = graphics::set_viewport_size(ctx);
                     state.event(ctx, Event::Resized { width, height })?;
                 }
 

@@ -89,13 +89,19 @@ impl Camera {
         Camera::new(width as f32, height as f32)
     }
 
-    /// Sets the size of the camera's viewport.
+    /// Sets the size of the camera's viewport and recalculates its cached matrix.
     ///
     /// The provided size usually should match the size of the target you're currently rendering to
     /// (e.g. the screen, or a [`Canvas`](crate::graphics::Canvas)).
+    ///
+    /// Recalculating the matrix here keeps [`as_matrix`](Self::as_matrix) aligned with
+    /// [`project`](Self::project) and [`unproject`](Self::unproject) immediately after a resize.
+    /// Directly assigning to the public [`position`](Self::position), [`rotation`](Self::rotation),
+    /// or [`scale`](Self::scale) fields still requires calling [`update`](Self::update).
     pub fn set_viewport_size(&mut self, width: f32, height: f32) {
         self.viewport_width = width;
         self.viewport_height = height;
+        self.update();
     }
 
     /// Recalculates the transformation matrix, based on the data currently contained
@@ -263,6 +269,7 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::Vec4;
 
     #[test]
     fn point_projections() {
@@ -300,6 +307,92 @@ mod tests {
         assert!(proj_rotated.y - 48.0 <= 0.001);
         assert!(unproj_rotated.x.abs() <= 0.001);
         assert!(unproj_rotated.y.abs() <= 0.001);
+    }
+
+    #[test]
+    fn resize_keeps_matrix_and_pointer_mapping_aligned() {
+        let mut camera = Camera::new(800.0, 600.0);
+        camera.position = Vec2::new(40.0, -20.0);
+        camera.scale = Vec2::new(2.0, 2.0);
+        camera.update();
+
+        let circle_center = camera.position;
+        let circle_radius = 50.0;
+        let right_world = circle_center + Vec2::new(circle_radius, 0.0);
+        let top_world = circle_center + Vec2::new(0.0, -circle_radius);
+        let bottom_world = circle_center + Vec2::new(0.0, circle_radius);
+
+        // Resize from a 4:3 viewport to a wider 16:9 viewport while keeping the camera centered
+        // on the same world position.
+        camera.set_viewport_size(1600.0, 1000.0);
+
+        assert_eq!(camera.position, Vec2::new(40.0, -20.0));
+        assert_eq!(camera.scale, Vec2::new(2.0, 2.0));
+        assert_eq!(camera.viewport_width, 1600.0);
+        assert_eq!(camera.viewport_height, 1000.0);
+
+        let map_world =
+            |point: Vec2<f32>| camera.as_matrix() * Vec4::new(point.x, point.y, 0.0, 1.0);
+        let as_pointer = |clip: Vec4<f32>| Vec2::new(clip.x, clip.y);
+
+        let matrix_center = map_world(circle_center);
+        assert_eq!(
+            Vec2::new(matrix_center.x, matrix_center.y),
+            Vec2::new(800.0, 500.0)
+        );
+
+        let edge_pointer = as_pointer(map_world(right_world));
+        assert_eq!(edge_pointer, Vec2::new(900.0, 500.0));
+        assert_eq!(as_pointer(map_world(top_world)), Vec2::new(800.0, 400.0));
+        assert_eq!(as_pointer(map_world(bottom_world)), Vec2::new(800.0, 600.0));
+
+        // The pointer at the rendered circle edge must project back to that same edge.
+        let picked = camera.project(edge_pointer);
+        assert!(picked.distance(right_world) < 0.001);
+        assert!(((picked - circle_center).magnitude() - circle_radius).abs() < 0.001);
+
+        // The logical projection is mapped to a physical viewport with the same aspect ratio.
+        // At a 2x pixel density, both axes must still cover the same on-screen radius.
+        let projection = crate::graphics::ortho(1600.0, 1000.0, false);
+        let clip_right =
+            projection * camera.as_matrix() * Vec4::new(right_world.x, right_world.y, 0.0, 1.0);
+        let clip_top =
+            projection * camera.as_matrix() * Vec4::new(top_world.x, top_world.y, 0.0, 1.0);
+        let physical_width = 3200.0;
+        let physical_height = 2000.0;
+        let pixel_radius_x = clip_right.x * physical_width / 2.0;
+        let pixel_radius_y = clip_top.y.abs() * physical_height / 2.0;
+        assert!((pixel_radius_x - 200.0).abs() < 0.001);
+        assert!((pixel_radius_y - 200.0).abs() < 0.001);
+
+        // The cached rendering transform and the reverse pointer mapping stay inverses.
+        for pointer in [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(1600.0, 1000.0),
+            Vec2::new(377.0, 811.0),
+        ] {
+            let world = camera.project(pointer);
+            assert!(camera.unproject(world).distance(pointer) < 0.001);
+        }
+    }
+
+    #[test]
+    fn default_camera_viewport_resize_keeps_centered_origin() {
+        let mut camera = Camera::new(1280.0, 720.0);
+
+        assert_eq!(camera.position, Vec2::zero());
+        assert_eq!(camera.scale, Vec2::one());
+        assert_eq!(camera.as_matrix()[(0, 3)], 640.0);
+        assert_eq!(camera.as_matrix()[(1, 3)], 360.0);
+
+        camera.set_viewport_size(1920.0, 1080.0);
+
+        assert_eq!(camera.position, Vec2::zero());
+        assert_eq!(camera.scale, Vec2::one());
+        assert_eq!(camera.as_matrix()[(0, 3)], 960.0);
+        assert_eq!(camera.as_matrix()[(1, 3)], 540.0);
+        assert_eq!(camera.project(Vec2::new(960.0, 540.0)), Vec2::zero());
+        assert_eq!(camera.unproject(Vec2::zero()), Vec2::new(960.0, 540.0));
     }
 
     #[test]

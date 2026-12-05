@@ -32,7 +32,7 @@ impl Context {
         #[cfg(feature = "audio")]
         let audio = AudioDevice::new();
 
-        let (window, gl_context, window_width, window_height) = Window::new(settings)?;
+        let (window, gl_context, physical_width, physical_height) = Window::new(settings)?;
         let mut device = GraphicsDevice::new(gl_context)?;
 
         if settings.debug_info {
@@ -44,7 +44,9 @@ impl Context {
             println!("GLSL Version: {}", device_info.glsl_version);
         }
 
-        let graphics = GraphicsContext::new(&mut device, window_width, window_height)?;
+        let (logical_width, logical_height) = window.get_window_size();
+        let graphics = GraphicsContext::new(&mut device, logical_width, logical_height)?;
+        device.viewport(0, 0, physical_width, physical_height);
         let input = InputContext::new();
         let time = TimeContext::new(settings.timestep);
 

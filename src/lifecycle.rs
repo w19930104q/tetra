@@ -55,10 +55,24 @@ pub trait State<E = TetraError> {
 pub enum Event {
     /// The game window was resized.
     Resized {
-        /// The new width of the game window.
+        /// The new width of the game window, in logical window coordinates.
+        ///
+        /// This matches the coordinate space used by
+        /// [`window::get_size`](crate::window::get_size) and
+        /// the [`Event::MouseMoved`](Self::MouseMoved) position / mouse input. Use
+        /// [`window::get_physical_width`](crate::window::get_physical_width)
+        /// and [`window::get_physical_height`](crate::window::get_physical_height)
+        /// when working with the GL drawable or pixel viewport.
         width: i32,
 
-        /// The new height of the game window.
+        /// The new height of the game window, in logical window coordinates.
+        ///
+        /// This matches the coordinate space used by
+        /// [`window::get_size`](crate::window::get_size) and
+        /// the [`Event::MouseMoved`](Self::MouseMoved) position / mouse input. Use
+        /// [`window::get_physical_width`](crate::window::get_physical_width)
+        /// and [`window::get_physical_height`](crate::window::get_physical_height)
+        /// when working with the GL drawable or pixel viewport.
         height: i32,
     },
 
