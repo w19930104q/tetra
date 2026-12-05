@@ -79,6 +79,7 @@ pub mod input;
 mod lifecycle;
 pub mod math;
 mod platform;
+pub mod resource;
 pub mod time;
 pub mod window;
 
