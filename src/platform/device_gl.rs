@@ -922,6 +922,95 @@ impl GraphicsDevice {
         }
     }
 
+    /// Copies one texture into another without making either texture a sampling
+    /// source and render target at the same time.
+    ///
+    /// This is used as the safe fallback for a canvas that is sampled while it
+    /// is also the active render target. The destination is expected to have the
+    /// same dimensions and format as the source.
+    pub fn copy_texture(&mut self, source: &RawTexture, destination: &RawTexture) -> Result<()> {
+        unsafe {
+            let previous_read = self.state.current_read_framebuffer.get();
+            let previous_draw = self.state.current_draw_framebuffer.get();
+
+            let read_framebuffer = self
+                .state
+                .gl
+                .create_framebuffer()
+                .map_err(TetraError::PlatformError)?;
+            let draw_framebuffer = self
+                .state
+                .gl
+                .create_framebuffer()
+                .map_err(TetraError::PlatformError)?;
+
+            let copy_result = (|| -> Result<()> {
+                self.bind_read_framebuffer(Some(read_framebuffer));
+                self.bind_draw_framebuffer(Some(draw_framebuffer));
+
+                self.state.gl.framebuffer_texture_2d(
+                    glow::READ_FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(source.id),
+                    0,
+                );
+                self.state.gl.framebuffer_texture_2d(
+                    glow::DRAW_FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(destination.id),
+                    0,
+                );
+
+                if self
+                    .state
+                    .gl
+                    .check_framebuffer_status(glow::READ_FRAMEBUFFER)
+                    != glow::FRAMEBUFFER_COMPLETE
+                    || self
+                        .state
+                        .gl
+                        .check_framebuffer_status(glow::DRAW_FRAMEBUFFER)
+                        != glow::FRAMEBUFFER_COMPLETE
+                {
+                    return Err(TetraError::PlatformError(
+                        "failed to prepare framebuffers for self-referential canvas copy".into(),
+                    ));
+                }
+
+                self.state.gl.blit_framebuffer(
+                    0,
+                    0,
+                    source.width,
+                    source.height,
+                    0,
+                    0,
+                    destination.width,
+                    destination.height,
+                    glow::COLOR_BUFFER_BIT,
+                    glow::NEAREST,
+                );
+
+                if let Some(error) = self.get_error() {
+                    return Err(TetraError::PlatformError(format_gl_error(
+                        "failed to copy self-referential canvas",
+                        error,
+                    )));
+                }
+
+                Ok(())
+            })();
+
+            self.bind_read_framebuffer(previous_read);
+            self.bind_draw_framebuffer(previous_draw);
+            self.state.gl.delete_framebuffer(read_framebuffer);
+            self.state.gl.delete_framebuffer(draw_framebuffer);
+
+            copy_result
+        }
+    }
+
     pub fn new_color_renderbuffer(
         &mut self,
         width: i32,

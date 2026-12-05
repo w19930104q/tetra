@@ -359,23 +359,32 @@ impl Mesh {
         let texture = self
             .texture
             .as_ref()
-            .unwrap_or(&ctx.graphics.default_texture);
+            .cloned()
+            .unwrap_or_else(|| ctx.graphics.default_texture.clone());
 
         let shader = ctx
             .graphics
             .shader
             .as_ref()
-            .unwrap_or(&ctx.graphics.default_shader);
+            .cloned()
+            .unwrap_or_else(|| ctx.graphics.default_shader.clone());
 
         let params = params.into();
         let model_matrix = params.to_matrix();
+        let projection =
+            ctx.graphics.projection_matrix * ctx.graphics.transform_matrix * model_matrix;
+        let sampling_fallback = graphics::prepare_self_referential_snapshot(ctx, &texture, &shader);
+        let draw_texture =
+            graphics::primary_texture_for_draw(ctx, &texture, sampling_fallback.as_ref());
 
         // TODO: Failing to apply the defaults should be handled more gracefully than this,
         // but we can't do that without breaking changes.
         let _ = shader.set_default_uniforms(
             &mut ctx.device,
-            ctx.graphics.projection_matrix * ctx.graphics.transform_matrix * model_matrix,
+            projection,
             params.color,
+            ctx.graphics.canvas.as_ref().map(|canvas| &canvas.texture),
+            sampling_fallback.as_ref(),
         );
 
         ctx.device.cull_face(self.backface_culling);
@@ -396,7 +405,7 @@ impl Mesh {
         ctx.device.draw_instanced(
             &self.vertex_buffer.handle,
             self.index_buffer.as_ref().map(|i| &*i.handle),
-            &texture.data.handle,
+            &draw_texture.data.handle,
             &shader.data.handle,
             start,
             count,

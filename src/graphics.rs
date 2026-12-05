@@ -52,6 +52,7 @@ pub(crate) struct GraphicsContext {
     default_shader: Shader,
 
     canvas: Option<Canvas>,
+    self_referential_snapshot: Option<Texture>,
 
     projection_matrix: Mat4<f32>,
     transform_matrix: Mat4<f32>,
@@ -110,6 +111,7 @@ impl GraphicsContext {
             default_shader,
 
             canvas: None,
+            self_referential_snapshot: None,
 
             projection_matrix: ortho(window_width as f32, window_height as f32, false),
             transform_matrix: Mat4::identity(),
@@ -120,11 +122,106 @@ impl GraphicsContext {
             blend_state: BlendState::default(),
         })
     }
+
+    fn ensure_self_referential_snapshot(
+        &mut self,
+        device: &mut GraphicsDevice,
+        source: &Texture,
+    ) -> Result<Texture> {
+        let needs_rebuild = match &self.self_referential_snapshot {
+            Some(snapshot) => {
+                snapshot.size() != source.size()
+                    || snapshot.format() != source.format()
+                    || snapshot.filter_mode() != source.filter_mode()
+            }
+            None => true,
+        };
+
+        if needs_rebuild {
+            let handle = device.new_texture(
+                source.width(),
+                source.height(),
+                source.format(),
+                source.filter_mode(),
+            )?;
+
+            self.self_referential_snapshot = Some(Texture::from_raw(handle, source.filter_mode()));
+        }
+
+        let snapshot = self
+            .self_referential_snapshot
+            .clone()
+            .expect("self-referential snapshot should exist after creation");
+
+        device.copy_texture(&source.data.handle, &snapshot.data.handle)?;
+
+        Ok(snapshot)
+    }
 }
 
 /// Clears the screen (or a canvas, if one is enabled) to the specified color.
 pub fn clear(ctx: &mut Context, color: Color) {
     ctx.device.clear(color);
+}
+
+/// Creates a safe snapshot for a canvas that is being sampled while it is the
+/// active render target.
+///
+/// The returned texture is only used for the current draw submission. The
+/// original canvas and all shader sampler bindings remain unchanged.
+pub(crate) fn prepare_self_referential_snapshot(
+    ctx: &mut Context,
+    primary_texture: &Texture,
+    shader: &Shader,
+) -> Option<Texture> {
+    // Multisampled canvases render to a renderbuffer; their resolved texture
+    // is not attached while drawing to them.
+    if ctx
+        .graphics
+        .canvas
+        .as_ref()
+        .is_some_and(|canvas| canvas.multisample.is_some())
+    {
+        return None;
+    }
+
+    let source = ctx.graphics.canvas.as_ref()?.texture.clone();
+    let primary_aliases_target = *primary_texture == source;
+    let shader_aliases_target = shader
+        .data
+        .samplers
+        .borrow()
+        .values()
+        .any(|sampler| sampler.texture == source);
+
+    if !primary_aliases_target && !shader_aliases_target {
+        return None;
+    }
+
+    match ctx
+        .graphics
+        .ensure_self_referential_snapshot(&mut ctx.device, &source)
+    {
+        Ok(snapshot) => Some(snapshot),
+        Err(_) => Some(ctx.graphics.default_texture.clone()),
+    }
+}
+
+pub(crate) fn primary_texture_for_draw<'a>(
+    ctx: &Context,
+    primary_texture: &'a Texture,
+    sampling_fallback: Option<&'a Texture>,
+) -> &'a Texture {
+    let self_referential_primary =
+        ctx.graphics.canvas.as_ref().is_some_and(|canvas| {
+            canvas.multisample.is_none() && canvas.texture == *primary_texture
+        });
+
+    if self_referential_primary {
+        sampling_fallback.unwrap_or(primary_texture)
+    } else {
+        primary_texture
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -311,23 +408,28 @@ fn resolve_canvas(ctx: &mut Context) {
 /// graphics device.
 pub fn flush(ctx: &mut Context) {
     if !ctx.graphics.vertex_data.is_empty() {
-        let texture = match &ctx.graphics.texture {
-            None => return,
-            Some(t) => t,
+        let Some(texture) = ctx.graphics.texture.clone() else {
+            return;
         };
 
         let shader = ctx
             .graphics
             .shader
-            .as_ref()
-            .unwrap_or(&ctx.graphics.default_shader);
+            .clone()
+            .unwrap_or_else(|| ctx.graphics.default_shader.clone());
+
+        let projection = ctx.graphics.projection_matrix * ctx.graphics.transform_matrix;
+        let sampling_fallback = prepare_self_referential_snapshot(ctx, &texture, &shader);
+        let draw_texture = primary_texture_for_draw(ctx, &texture, sampling_fallback.as_ref());
 
         // TODO: Failing to apply the defaults should be handled more gracefully than this,
         // but we can't do that without breaking changes.
         let _ = shader.set_default_uniforms(
             &mut ctx.device,
-            ctx.graphics.projection_matrix * ctx.graphics.transform_matrix,
+            projection,
             Color::WHITE,
+            ctx.graphics.canvas.as_ref().map(|canvas| &canvas.texture),
+            sampling_fallback.as_ref(),
         );
 
         ctx.device.cull_face(true);
@@ -348,7 +450,7 @@ pub fn flush(ctx: &mut Context) {
         ctx.device.draw(
             &ctx.graphics.vertex_buffer,
             Some(&ctx.graphics.index_buffer),
-            &texture.data.handle,
+            &draw_texture.data.handle,
             &shader.data.handle,
             0,
             ctx.graphics.element_count,

@@ -240,16 +240,25 @@ impl Shader {
         value.set_uniform(ctx, self, name)
     }
 
+    /// Binds the shader's sampler textures, substituting a snapshot for a
+    /// canvas that is both sampled and currently being rendered to.
     pub(crate) fn set_default_uniforms(
         &self,
         device: &mut GraphicsDevice,
         projection: Mat4<f32>,
         diffuse: Color,
+        self_referential_texture: Option<&Texture>,
+        sampling_fallback: Option<&Texture>,
     ) -> Result {
         let samplers = self.data.samplers.borrow();
 
         for sampler in samplers.values() {
-            device.attach_texture_to_sampler(&sampler.texture.data.handle, sampler.unit)?;
+            let texture = match (self_referential_texture, sampling_fallback) {
+                (Some(source), Some(fallback)) if sampler.texture == *source => fallback,
+                _ => &sampler.texture,
+            };
+
+            device.attach_texture_to_sampler(&texture.data.handle, sampler.unit)?;
         }
 
         let projection_location = device.get_uniform_location(&self.data.handle, "u_projection");
