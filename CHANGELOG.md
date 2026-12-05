@@ -18,6 +18,10 @@ This project adheres to Semantic Versioning.
 * Updated `glow` to 0.17.
 * Updated `hashbrown` to 0.17.
 
+### Fixed
+
+* Window focus changes now clear stale keyboard, mouse, and gamepad state from the previous input session. This prevents a held gamepad axis or button from continuing to drive the game after focus returns, and prevents an old mouse release from being treated as a new click. Gamepad slots and ordinary disconnect/reconnect IDs are preserved.
+
 ## [0.9.1] - 2025-09-29
 
 ### Changed

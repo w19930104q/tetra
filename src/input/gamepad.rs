@@ -45,6 +45,17 @@ impl GamepadState {
     pub(crate) fn set_axis_position(&mut self, axis: GamepadAxis, value: f32) {
         self.current_axis_state.insert(axis, value);
     }
+
+    /// Discards state that belonged to a previous focus session.
+    ///
+    /// The gamepad's identity and slot are owned by the surrounding input
+    /// context, so they are intentionally preserved here.
+    pub(crate) fn reset_focus_session(&mut self) {
+        self.buttons_down.clear();
+        self.buttons_pressed.clear();
+        self.buttons_released.clear();
+        self.current_axis_state.clear();
+    }
 }
 
 /// A button on a gamepad.
@@ -307,21 +318,11 @@ pub fn stop_gamepad_vibration(ctx: &mut Context, gamepad_id: usize) {
 }
 
 pub(crate) fn add_gamepad(ctx: &mut Context, platform_id: u32) -> usize {
-    for (i, slot) in ctx.input.pads.iter_mut().enumerate() {
-        if slot.is_none() {
-            *slot = Some(GamepadState::new(platform_id));
-            return i;
-        }
-    }
-
-    // There wasn't an existing free slot...
-    let i = ctx.input.pads.len();
-    ctx.input.pads.push(Some(GamepadState::new(platform_id)));
-    i
+    ctx.input.add_gamepad(platform_id)
 }
 
 pub(crate) fn remove_gamepad(ctx: &mut Context, gamepad_id: usize) {
-    ctx.input.pads[gamepad_id] = None;
+    ctx.input.remove_gamepad(gamepad_id);
 }
 
 pub(crate) fn get_gamepad(ctx: &Context, gamepad_id: usize) -> Option<&GamepadState> {

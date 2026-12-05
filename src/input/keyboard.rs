@@ -577,25 +577,14 @@ pub fn get_key_label(ctx: &Context, physical_key: Key) -> Option<KeyLabel> {
 }
 
 pub(crate) fn set_key_down(ctx: &mut Context, key: Key) -> bool {
-    let was_up = ctx.input.keys_down.insert(key);
-
-    if was_up || ctx.window.is_key_repeat_enabled() {
-        ctx.input.keys_pressed.insert(key);
-    }
-
-    was_up
+    ctx.input
+        .set_key_down(key, ctx.window.is_key_repeat_enabled())
 }
 
 pub(crate) fn set_key_up(ctx: &mut Context, key: Key) -> bool {
-    let was_down = ctx.input.keys_down.remove(&key);
-
-    if was_down {
-        ctx.input.keys_released.insert(key);
-    }
-
-    was_down
+    ctx.input.set_key_up(key)
 }
 
 pub(crate) fn set_key_modifier_state(ctx: &mut Context, state: KeyModifierState) {
-    ctx.input.key_modifier_state = state;
+    ctx.input.set_key_modifier_state(state);
 }

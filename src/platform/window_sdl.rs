@@ -528,10 +528,12 @@ where
                 }
 
                 WindowEvent::FocusGained => {
+                    ctx.input.reset_focus_session();
                     state.event(ctx, Event::FocusGained)?;
                 }
 
                 WindowEvent::FocusLost => {
+                    ctx.input.reset_focus_session();
                     state.event(ctx, Event::FocusLost)?;
                 }
 

@@ -76,23 +76,11 @@ pub fn get_mouse_wheel_movement(ctx: &Context) -> Vec2<f32> {
 }
 
 pub(crate) fn set_mouse_button_down(ctx: &mut Context, btn: MouseButton) -> bool {
-    let was_up = ctx.input.mouse_buttons_down.insert(btn);
-
-    if was_up {
-        ctx.input.mouse_buttons_pressed.insert(btn);
-    }
-
-    was_up
+    ctx.input.set_mouse_button_down(btn)
 }
 
 pub(crate) fn set_mouse_button_up(ctx: &mut Context, btn: MouseButton) -> bool {
-    let was_down = ctx.input.mouse_buttons_down.remove(&btn);
-
-    if was_down {
-        ctx.input.mouse_buttons_released.insert(btn);
-    }
-
-    was_down
+    ctx.input.set_mouse_button_up(btn)
 }
 
 pub(crate) fn set_mouse_position(ctx: &mut Context, position: Vec2<f32>) {
